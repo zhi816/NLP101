@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NER 逐行執行可視化 · extract_entities</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#F4EFE4; --paper-2:#EBE4D5; --ink:#211E18; --ink-soft:#6B6557;
+    --ink-faint:#9A9382; --rule:#DAD2C1; --rule-soft:#E6DECF;
+    --code-bg:#26231D; --code-ink:#E9E2D2; --code-faint:#867F6E; --code-line:#332F28;
+    --amber:#E0942C; --amber-soft:#F2D9AE;
+    --person:#8A5BB0; --org:#1D9E75; --time:#BA7517; --loc:#3B7BC9; --job:#C9603A; --neutral:#8C8579;
+    --mono:'JetBrains Mono','SFMono-Regular',Menlo,Consolas,monospace;
+    --sans:'Noto Sans TC','PingFang TC','Microsoft JhengHei',system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);
+    line-height:1.65;font-size:15px;
+    background-image:radial-gradient(var(--rule-soft) 0.6px,transparent 0.6px);background-size:22px 22px;}
+  .wrap{max-width:auto;margin:0 auto;padding:40px 24px 64px}
+
+  header{margin-bottom:28px}
+  .eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:0.18em;text-transform:uppercase;
+    color:var(--ink-soft);display:flex;align-items:center;gap:10px}
+  .eyebrow::before{content:"";width:26px;height:1.5px;background:var(--amber)}
+  h1{font-size:30px;font-weight:700;margin:12px 0 6px;letter-spacing:-0.01em}
+  h1 .mono{font-family:var(--mono);font-weight:500;color:var(--person)}
+  .sub{color:var(--ink-soft);max-width:64ch;font-size:15px}
+
+  /* phase rail */
+  .rail{display:flex;gap:0;margin:26px 0 30px;flex-wrap:wrap;
+    border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:14px 0}
+  .ph{flex:1 1 0;min-width:84px;text-align:center;position:relative;cursor:pointer;padding:2px 4px;
+    font-size:12.5px;color:var(--ink-faint);font-family:var(--mono);transition:color .2s}
+  .ph .n{display:block;font-size:11px;opacity:.7;margin-bottom:3px}
+  .ph::after{content:"";position:absolute;left:50%;bottom:-15px;width:7px;height:7px;border-radius:50%;
+    background:var(--rule);transform:translateX(-50%);transition:background .2s,transform .2s}
+  .ph.done{color:var(--ink-soft)}
+  .ph.done::after{background:var(--ink-faint)}
+  .ph.active{color:var(--ink);font-weight:500}
+  .ph.active::after{background:var(--amber);transform:translateX(-50%) scale(1.5)}
+
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}
+  @media(max-width:820px){.grid{grid-template-columns:1fr}}
+
+  .panel{border:1px solid var(--rule);border-radius:12px;overflow:hidden;background:#fff}
+  .panel-h{font-family:var(--mono);font-size:11.5px;letter-spacing:0.12em;text-transform:uppercase;
+    color:var(--ink-soft);padding:11px 16px;border-bottom:1px solid var(--rule-soft);
+    display:flex;justify-content:space-between;align-items:center;background:var(--paper-2)}
+
+  /* code */
+  .code{background:var(--code-bg);font-family:var(--mono);font-size:12.5px;line-height:1.7;
+    padding:10px 0;max-height:520px;overflow:auto}
+  .code .ln{display:flex;padding:0 14px 0 0;border-left:3px solid transparent;white-space:pre}
+  .code .ln .num{width:34px;flex:none;text-align:right;padding-right:12px;color:var(--code-faint);user-select:none}
+  .code .ln .txt{color:#B9B2A1}
+  .code .ln.on{background:rgba(224,148,44,.13);border-left-color:var(--amber)}
+  .code .ln.on .txt{color:var(--code-ink)}
+  .code .ln.on .num{color:var(--amber)}
+  .code .kw{color:#C98FC2}.code .fn{color:#E0942C}.code .str{color:#9CBF7A}.code .cm{color:#6F6857;font-style:italic}
+
+  /* inspector */
+  .insp{padding:16px 18px;min-height:300px}
+  .vrow{margin-bottom:14px}
+  .vrow:last-child{margin-bottom:0}
+  .vname{font-family:var(--mono);font-size:12px;color:var(--ink-soft);margin-bottom:5px;display:flex;align-items:center;gap:8px}
+  .vname .tag{font-size:10px;letter-spacing:.1em;text-transform:uppercase;background:var(--amber-soft);color:#7a5212;
+    padding:1px 7px;border-radius:4px;font-weight:500}
+  .vval{font-family:var(--mono);font-size:12.5px;background:var(--paper);border:1px solid var(--rule-soft);
+    border-radius:8px;padding:9px 11px;overflow-x:auto;line-height:1.7}
+  .vval.changed{border-color:var(--amber);box-shadow:0 0 0 3px rgba(224,148,44,.12)}
+  .dim{color:var(--ink-faint)}
+  .hot{color:var(--amber);font-weight:700}
+  .ar{font-family:var(--mono);direction:rtl;unicode-bidi:isolate}
+  .mk{color:var(--ink-faint)}
+  .chip{display:inline-block;border:1px solid var(--rule);border-radius:6px;padding:2px 8px;margin:2px 3px;background:#fff}
+  .chip.glue{border-color:var(--amber);background:#FBF2DF}
+  .pill{display:inline-block;border-radius:6px;padding:2px 9px;font-size:12px;font-weight:500;color:#fff}
+  .p-person{background:var(--person)} .p-org{background:var(--org)} .p-time{background:var(--time)}
+  .p-loc{background:var(--loc)} .p-job{background:var(--job)} .p-O{background:var(--neutral)}
+
+  .note{margin:20px 0 0;padding:16px 18px;border:1px solid var(--rule);border-left:3px solid var(--person);
+    border-radius:0 10px 10px 0;background:#fff;font-size:14.5px}
+  .note b{font-weight:500}
+  .note code{font-family:var(--mono);font-size:12.5px;background:var(--paper-2);padding:1px 5px;border-radius:4px}
+
+  .ctrl{display:flex;align-items:center;justify-content:space-between;margin-top:22px;gap:14px;flex-wrap:wrap}
+  .dots{display:flex;gap:6px;flex-wrap:wrap}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--rule);cursor:pointer;transition:all .2s}
+  .dot.on{background:var(--amber);transform:scale(1.3)}.dot.seen{background:var(--ink-faint)}
+  .btns{display:flex;gap:10px;align-items:center}
+  .stepc{font-family:var(--mono);font-size:12.5px;color:var(--ink-soft);min-width:74px;text-align:center}
+  button{font-family:var(--sans);font-size:14px;border:1px solid var(--ink);background:var(--ink);color:var(--paper);
+    padding:9px 18px;border-radius:8px;cursor:pointer;font-weight:500;transition:opacity .15s,transform .1s}
+  button.ghost{background:transparent;color:var(--ink);border-color:var(--rule)}
+  button:hover{opacity:.88}button:active{transform:scale(.97)}
+  button:disabled{opacity:.32;cursor:default}
+
+  .legend{margin-top:30px;padding-top:18px;border-top:1px solid var(--rule);font-size:12.5px;color:var(--ink-soft)}
+  .legend .row{display:flex;gap:18px;flex-wrap:wrap;margin-top:8px}
+  .legend .it{display:flex;align-items:center;gap:7px}
+  .sw{width:12px;height:12px;border-radius:3px}
+  .foot{margin-top:8px;font-size:11.5px;color:var(--ink-faint);font-family:var(--mono)}
+  kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--rule);border-bottom-width:2px;border-radius:4px;padding:1px 5px;background:var(--paper)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">NLP 101 · 逐行可視化</div>
+    <h1>命名實體辨識:<span class="mono">extract_entities()</span> 一行一行在做什麼</h1>
+    <p class="sub">點「下一步」或按方向鍵 <kbd>←</kbd> <kbd>→</kbd>,看資料怎麼從一句阿拉伯文,經過 tensor、argmax、子詞黏合、實體合併,最後變成中文標籤。左邊高亮當前執行的程式碼,右邊是該行跑完後變數的實際內容。</p>
+  </header>
+
+  <div class="rail" id="rail"></div>
+
+  <div class="grid">
+    <div class="panel">
+      <div class="panel-h"><span>程式碼 · extract_entities</span><span id="phname" style="color:var(--amber)"></span></div>
+      <div class="code" id="code"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-h"><span>變數檢視器</span><span class="dim" id="iterbadge"></span></div>
+      <div class="insp" id="insp"></div>
+    </div>
+  </div>
+
+  <div class="note" id="note"></div>
+
+  <div class="ctrl">
+    <div class="dots" id="dots"></div>
+    <div class="btns">
+      <button class="ghost" id="prev">‹ 上一步</button>
+      <span class="stepc" id="stepc"></span>
+      <button id="next">下一步 ›</button>
+    </div>
+  </div>
+
+  <div class="legend">
+    <div>實體類別配色</div>
+    <div class="row">
+      <span class="it"><span class="sw" style="background:var(--person)"></span>人名 person</span>
+      <span class="it"><span class="sw" style="background:var(--org)"></span>組織 organization</span>
+      <span class="it"><span class="sw" style="background:var(--time)"></span>時間 time</span>
+      <span class="it"><span class="sw" style="background:var(--neutral)"></span>其他 O</span>
+      <span class="it"><span class="sw" style="background:var(--amber)"></span>本步驟剛變動 / 子詞黏合</span>
+    </div>
+    <div class="foot">▁ = 子詞的「新詞開頭」記號。NER 數值為形狀正確的代表性範例(瀏覽器端無法下載 marefa-ner 模型),運算邏輯與真實程式碼一致。</div>
+  </div>
+</div>
+
+<script>
+const PHASES = ["編碼","推論","argmax","還原子詞","特殊符號","黏合子詞","合併實體","輸出"];
+const C = [
+ [['kw','def '],['fn','extract_entities'],['txt','(text, model, tokenizer, start_token='],['str','"▁"'],['txt','):']],
+ [['txt','    encoded = '],['fn','tokenizer'],['txt','([text], padding='],['kw','True'],['txt',', truncation='],['kw','True'],['txt',', return_tensors='],['str','"pt"'],['txt',')']],
+ [['kw','    with '],['txt','torch.no_grad():']],
+ [['txt','        logits = '],['fn','model'],['txt','(**encoded).logits']],
+ [['txt','    label_indices = np.'],['fn','argmax'],['txt','(logits[0].cpu().numpy(), axis=1)']],
+ [['txt','    model_tokens = tokenizer.'],['fn','convert_ids_to_tokens'],['txt','(encoded['],['str','"input_ids"'],['txt','][0])']],
+ [['txt','    special_tokens = '],['fn','set'],['txt','(tokenizer.all_special_tokens)']],
+ [['txt','    grouped_tokens = []']],
+ [['kw','    for '],['txt','token, label_index '],['kw','in '],['fn','zip'],['txt','(model_tokens, label_indices):']],
+ [['kw','        if '],['txt','token '],['kw','in '],['txt','special_tokens:']],
+ [['kw','            continue']],
+ [['txt','        label = labels[label_index]']],
+ [['kw','        if '],['txt','grouped_tokens '],['kw','and not '],['txt','token.'],['fn','startswith'],['txt','(start_token):']],
+ [['txt','            grouped_tokens[-1]['],['str','"token"'],['txt','] += token']],
+ [['kw','        else'],['txt',':']],
+ [['txt','            grouped_tokens.'],['fn','append'],['txt','({'],['str','"token"'],['txt',': token, '],['str','"label"'],['txt',': label})']],
+ [['txt','    entities = []']],
+ [['kw','    for '],['txt','item '],['kw','in '],['txt','grouped_tokens:']],
+ [['kw','        if '],['txt','item['],['str','"label"'],['txt','] == '],['str','"O"'],['txt',':']],
+ [['kw','            continue']],
+ [['txt','        entity_type = item['],['str','"label"'],['txt','].'],['fn','replace'],['txt','('],['str','"B-"'],['txt',', '],['str','""'],['txt',').'],['fn','replace'],['txt','('],['str','"I-"'],['txt',', '],['str','""'],['txt',')']],
+ [['txt','        clean_token = item['],['str','"token"'],['txt','].'],['fn','replace'],['txt','(start_token, '],['str','" "'],['txt',').'],['fn','strip'],['txt','()']],
+ [['kw','        if '],['txt','entities '],['kw','and '],['txt','entities[-1]['],['str','"label"'],['txt','] == entity_type:']],
+ [['txt','            entities[-1]['],['str','"token"'],['txt','] += '],['str','" "'],['txt',' + clean_token']],
+ [['kw','        else'],['txt',':']],
+ [['txt','            entities.'],['fn','append'],['txt','({'],['str','"token"'],['txt',': clean_token, '],['str','"label"'],['txt',': entity_type})']],
+ [['kw','    return '],['txt','entities']],
+];
+
+const ar=t=>'<span class="ar">'+t+'</span>';
+const mk='<span class="mk">▁</span>';
+function pill(type,label){return '<span class="pill p-'+type+'">'+label+'</span>';}
+
+const S=[
+ {ph:0,hl:[1],iter:'',
+  note:'<code>tokenizer</code> 把整句文字切成「子詞」再轉成數字 ID。<code>[text]</code> 把一句包成一批;<code>return_tensors="pt"</code> 要求回傳 PyTorch tensor。結果是個字典。',
+  insp:[['encoded','changed','{ <br>&nbsp;&nbsp;<span class="dim">input_ids:</span> tensor([[ 0, 18147, 9823, 41382, 1241, 33161, 2 ]]) <span class="dim">形狀 (1, 7)</span><br>&nbsp;&nbsp;<span class="dim">attention_mask:</span> tensor([[ 1, 1, 1, 1, 1, 1, 1 ]])<br>}<br><span class="dim">0=&lt;s&gt; 開頭、2=&lt;/s&gt; 結尾,中間 5 個是內容子詞</span>']]},
+
+ {ph:1,hl:[2,3],iter:'',
+  note:'<code>no_grad()</code> 只預測不訓練(省記憶體)。<code>model(**encoded)</code> 把字典自動展開成具名參數。輸出的 <code>.logits</code> 是每個位置對 19 個類別的原始分數。',
+  insp:[['logits','changed','<span class="dim">.shape =</span> (1, 7, 19) &nbsp;<span class="dim">(1 句 · 7 位置 · 19 類別)</span>'],
+        ['位置 1：'+ar('▁محمد')+' 的 19 個分數(節錄)','',
+         'B-person <span class="hot">8.7</span> · I-person 1.2 · B-org -0.4 · O -1.1 · …']]},
+
+ {ph:2,hl:[4],iter:'',
+  note:'<code>np.argmax(..., axis=1)</code> 對每個位置,在 19 個分數中挑出「最大值的索引」。這一行就是 NER 的核心:逐位置分類。',
+  insp:[['label_indices','changed','array([ 0, <span class="hot">4</span>, <span class="hot">5</span>, <span class="hot">5</span>, <span class="hot">11</span>, <span class="hot">12</span>, 0 ]) <span class="dim">形狀 (7,)</span>'],
+        ['查 labels 表','','4=B-person · 5=I-person · 11=B-organization · 12=I-organization · 0=O']]},
+
+ {ph:3,hl:[5],iter:'',
+  note:'<code>convert_ids_to_tokens</code> 把數字 ID 還原成人看得懂的子詞。<code>▁</code> = 新詞開頭;沒有 <code>▁</code> 的(如 '+ar('وي')+')是黏在前一片的子詞碎片。',
+  insp:[['model_tokens','changed','[ &lt;s&gt;, '+ar('▁محمد')+', '+ar('▁الشنا')+', '+ar('وي')+', '+ar('▁النادي')+', '+ar('▁الأهلي')+', &lt;/s&gt; ]'],
+        ['注意','', ar('الشناوي')+' 被切成兩片:'+mk+ar('الشنا')+' + '+ar('وي')]]},
+
+ {ph:4,hl:[6],iter:'',
+  note:'蒐集模型的特殊符號集合,等下迴圈要跳過它們——它們不是真正的內容字。',
+  insp:[['special_tokens','changed','{ &lt;s&gt;, &lt;/s&gt;, &lt;pad&gt;, &lt;unk&gt;, &lt;mask&gt; }']]},
+
+ {ph:5,hl:[7,8],iter:'迴圈一 · 黏合子詞',
+  note:'建立空的 <code>grouped_tokens</code>,用 <code>zip</code> 把每個「子詞」與「它的標籤索引」配對,逐一處理。目標:把切碎的子詞黏回完整的詞。',
+  insp:[['grouped_tokens','changed','[ ] <span class="dim">空,準備開始</span>'],
+        ['即將處理','','&lt;s&gt; · '+ar('▁محمد')+' · '+ar('▁الشنا')+' · '+ar('وي')+' · '+ar('▁النادي')+' · '+ar('▁الأهلي')+' · &lt;/s&gt;']]},
+
+ {ph:5,hl:[9,10],iter:'迴圈一 · token = <s>',
+  note:'第一個是特殊符號 &lt;s&gt;,命中 <code>if token in special_tokens</code>,<code>continue</code> 直接跳過。',
+  insp:[['token','changed','&lt;s&gt; → <span class="dim">特殊符號,略過</span>'],
+        ['grouped_tokens','','[ ]']]},
+
+ {ph:5,hl:[11,12,14,15],iter:'迴圈一 · token = '+ar('▁محمد'),
+  note:'不是特殊符號。<code>labels[4]</code> = B-person。它以 <code>▁</code> 開頭(新詞)→ 走 <code>else</code>:新增一筆。',
+  insp:[['label','','B-person'],
+        ['grouped_tokens','changed','[ <span class="chip">{'+ar('▁محمد')+', B-person}</span> ]']]},
+
+ {ph:5,hl:[11,12,14,15],iter:'迴圈一 · token = '+ar('▁الشنا'),
+  note:'<code>labels[5]</code> = I-person,一樣以 <code>▁</code> 開頭 → 新增第二筆。(還沒跟 '+ar('محمد')+' 合併,那是迴圈二的事。)',
+  insp:[['grouped_tokens','changed','[ <span class="chip">{'+ar('▁محمد')+', B-person}</span> <span class="chip">{'+ar('▁الشنا')+', I-person}</span> ]']]},
+
+ {ph:5,hl:[12,13],iter:'迴圈一 · token = '+ar('وي')+' ← 關鍵',
+  note:'<b>最關鍵的一步。</b>'+ar('وي')+' <b>沒有</b> <code>▁</code> 開頭 → 命中 <code>if ... not token.startswith("▁")</code>,執行 <code>grouped_tokens[-1]["token"] += token</code>,把它黏到上一筆字串尾巴,不新增。',
+  insp:[['grouped_tokens','changed','[ <span class="chip">{'+ar('▁محمد')+', B-person}</span> <span class="chip glue">{'+ar('▁الشنا')+'<span class="hot">'+ar('وي')+'</span>, I-person}</span> ]'],
+        ['結果','','第二筆黏成完整的 '+mk+ar('الشناوي')]]},
+
+ {ph:5,hl:[11,12,14,15],iter:'迴圈一 · '+ar('▁النادي')+' / '+ar('▁الأهلي'),
+  note:ar('▁النادي')+'(B-organization)與 '+ar('▁الأهلي')+'(I-organization)都以 <code>▁</code> 開頭,各自新增。最後一圈的 &lt;/s&gt; 被當特殊符號跳過。迴圈一結束。',
+  insp:[['grouped_tokens','changed','[ <span class="chip">{'+ar('محمد')+', B-person}</span> <span class="chip">{'+ar('الشناوي')+', I-person}</span> <span class="chip">{'+ar('النادي')+', B-organization}</span> <span class="chip">{'+ar('الأهلي')+', I-organization}</span> ]']]},
+
+ {ph:6,hl:[16,17],iter:'迴圈二 · 合併實體',
+  note:'子詞黏好了,但 '+ar('محمد')+' 和 '+ar('الشناوي')+' 還是兩筆,需要合併成一個人名。建立空的 <code>entities</code>,開始第二輪。這一輪處理的是 <code>B-</code> / <code>I-</code> 前綴。',
+  insp:[['entities','changed','[ ]']]},
+
+ {ph:6,hl:[18,19,20,21,24,25],iter:'迴圈二 · '+ar('محمد'),
+  note:'標籤不是 O。<code>entity_type</code> 去掉 B-/I- → person。<code>clean_token</code> 把 ▁ 換成空格再 strip。<code>entities</code> 空 → <code>else</code> 新增。',
+  insp:[['entity_type','','person'],
+        ['entities','changed','[ { token: '+ar('محمد')+', label: '+pill('person','person')+' } ]']]},
+
+ {ph:6,hl:[21,22,23],iter:'迴圈二 · '+ar('الشناوي')+' ← 合併',
+  note:'<code>entity_type</code> 也是 person,且 <code>entities[-1]["label"] == "person"</code> 成立 → 命中 <code>if</code>:字串接上去(中間補空格)。兩筆合成一個完整人名。',
+  insp:[['entities','changed','[ { token: <span class="hot">'+ar('محمد الشناوي')+'</span>, label: '+pill('person','person')+' } ]']]},
+
+ {ph:6,hl:[18,20,24,25],iter:'迴圈二 · 組織同理',
+  note:ar('النادي')+' 的 type 是 organization,跟前一筆 person 不同 → 新增;接著 '+ar('الأهلي')+' 又是 organization、與前一筆相同 → 接上合併。',
+  insp:[['entities','changed','[ <span class="chip">{ '+ar('محمد الشناوي')+', '+pill('person','person')+' }</span> <span class="chip">{ '+ar('النادي الأهلي')+', '+pill('org','organization')+' }</span> ]']]},
+
+ {ph:7,hl:[26],iter:'',
+  note:'函式回傳整理好的實體清單。最外層 cell 再用 <code>label_names_zh</code> 把英文類別換成中文印出來。完成!',
+  insp:[['return','changed','[ { '+ar('محمد الشناوي')+', '+pill('person','person')+' }, { '+ar('النادي الأهلي')+', '+pill('org','organization')+' } ]'],
+        ['最終輸出','','<div style="line-height:2.1">'+ar('محمد الشناوي')+' &nbsp;=&gt;&nbsp; '+pill('person','人名')+'<br>'+ar('النادي الأهلي')+' &nbsp;=&gt;&nbsp; '+pill('org','組織')+'</div>']]},
+];
+
+const codeEl=document.getElementById('code');
+const inspEl=document.getElementById('insp');
+const noteEl=document.getElementById('note');
+const railEl=document.getElementById('rail');
+const dotsEl=document.getElementById('dots');
+const stepc=document.getElementById('stepc');
+const phname=document.getElementById('phname');
+const iterbadge=document.getElementById('iterbadge');
+const prevB=document.getElementById('prev');
+const nextB=document.getElementById('next');
+let i=0;
+
+// build code once
+codeEl.innerHTML=C.map((ln,idx)=>{
+  const txt=ln.map(([c,t])=>'<span class="'+c+'">'+t.replace(/</g,'&lt;').replace(/>/g,'&gt;')+'</span>').join('');
+  return '<div class="ln" data-i="'+idx+'"><span class="num">'+idx+'</span><span class="txt">'+txt+'</span></div>';
+}).join('');
+const lns=[...codeEl.querySelectorAll('.ln')];
+
+// rail
+railEl.innerHTML=PHASES.map((p,k)=>'<div class="ph" data-ph="'+k+'"><span class="n">'+String(k+1).padStart(2,'0')+'</span>'+p+'</div>').join('');
+const phs=[...railEl.querySelectorAll('.ph')];
+phs.forEach(el=>el.onclick=()=>{const k=+el.dataset.ph;const t=S.findIndex(s=>s.ph===k);if(t>=0){i=t;render();}});
+
+// dots
+dotsEl.innerHTML=S.map((_,k)=>'<span class="dot" data-k="'+k+'"></span>').join('');
+const dots=[...dotsEl.querySelectorAll('.dot')];
+dots.forEach(d=>d.onclick=()=>{i=+d.dataset.k;render();});
+
+function render(){
+  const s=S[i];
+  const hl=new Set(s.hl);
+  lns.forEach((el,idx)=>el.classList.toggle('on',hl.has(idx)));
+  const first=lns[Math.min(...s.hl)];
+  if(first) first.scrollIntoView({block:'nearest',behavior:'smooth'});
+
+  inspEl.innerHTML=s.insp.map(([name,cls,val])=>
+    '<div class="vrow"><div class="vname">'+name+(cls==='changed'?'<span class="tag">已更新</span>':'')+
+    '</div><div class="vval '+cls+'">'+val+'</div></div>').join('');
+
+  noteEl.innerHTML=s.note;
+  phname.textContent=PHASES[s.ph];
+  iterbadge.textContent=s.iter;
+  phs.forEach((el,k)=>{el.classList.toggle('active',k===s.ph);el.classList.toggle('done',k<s.ph);});
+  dots.forEach((d,k)=>{d.classList.toggle('on',k===i);d.classList.toggle('seen',k<i);});
+  stepc.textContent=(i+1)+' / '+S.length;
+  prevB.disabled=i===0;nextB.disabled=i===S.length-1;
+}
+prevB.onclick=()=>{if(i>0){i--;render();}};
+nextB.onclick=()=>{if(i<S.length-1){i++;render();}};
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight'||e.key===' '){if(i<S.length-1){i++;render();e.preventDefault();}}
+  if(e.key==='ArrowLeft'){if(i>0){i--;render();e.preventDefault();}}
+});
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NER 逐行 + 圖像 · extract_entities</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#F4EFE4;--paper-2:#EBE4D5;--ink:#211E18;--ink-soft:#6B6557;--ink-faint:#9A9382;
+    --rule:#DAD2C1;--rule-soft:#E6DECF;
+    --code-bg:#26231D;--code-ink:#E9E2D2;--code-faint:#867F6E;
+    --amber:#E0942C;--amber-soft:#F7E6C4;
+    --person:#8A5BB0;--person-bg:#EFE7F5;--org:#1D9E75;--org-bg:#E2F2EC;--time:#BA7517;--neutral:#B7AF9E;
+    --mono:'JetBrains Mono',Menlo,Consolas,monospace;
+    --sans:'Noto Sans TC','PingFang TC','Microsoft JhengHei',system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.6;
+    background-image:radial-gradient(var(--rule-soft) .6px,transparent .6px);background-size:22px 22px;}
+  .wrap{max-width:1140px;margin:0 auto;padding:36px 22px 60px}
+  .eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--ink-soft);display:flex;align-items:center;gap:10px}
+  .eyebrow::before{content:"";width:26px;height:1.5px;background:var(--amber)}
+  h1{font-size:27px;font-weight:700;margin:11px 0 6px;letter-spacing:-.01em}
+  h1 .m{font-family:var(--mono);font-weight:500;color:var(--person)}
+  .sub{color:var(--ink-soft);max-width:64ch}
+
+  .rail{display:flex;margin:22px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:11px 0}
+  .ph{flex:1;text-align:center;font-family:var(--mono);font-size:11.5px;color:var(--ink-faint);cursor:pointer;position:relative;min-width:70px}
+  .ph .n{display:block;font-size:10px;opacity:.6;margin-bottom:2px}
+  .ph::after{content:"";position:absolute;left:50%;bottom:-12px;width:6px;height:6px;border-radius:50%;background:var(--rule);transform:translateX(-50%);transition:.2s}
+  .ph.done{color:var(--ink-soft)} .ph.done::after{background:var(--ink-faint)}
+  .ph.active{color:var(--ink);font-weight:500} .ph.active::after{background:var(--amber);transform:translateX(-50%) scale(1.6)}
+
+  .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:18px;align-items:start}
+  @media(max-width:880px){.grid{grid-template-columns:1fr}}
+  .panel{border:1px solid var(--rule);border-radius:12px;overflow:hidden;background:#fff}
+  .panel-h{font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-soft);
+    padding:10px 15px;border-bottom:1px solid var(--rule-soft);background:var(--paper-2);display:flex;justify-content:space-between}
+  .panel-h .acc{color:var(--amber)}
+
+  .code{background:var(--code-bg);font-family:var(--mono);font-size:12px;line-height:1.65;padding:9px 0;max-height:560px;overflow:auto}
+  .code .ln{display:flex;border-left:3px solid transparent;white-space:pre}
+  .code .ln .num{width:30px;flex:none;text-align:right;padding-right:10px;color:var(--code-faint);user-select:none}
+  .code .ln .txt{color:#B9B2A1;padding-right:12px}
+  .code .ln.on{background:rgba(224,148,44,.13);border-left-color:var(--amber)}
+  .code .ln.on .txt{color:var(--code-ink)} .code .ln.on .num{color:var(--amber)}
+  .kw{color:#C98FC2}.fn{color:#E0942C}.str{color:#9CBF7A}
+
+  .note{margin:16px 0 0;padding:14px 16px;border:1px solid var(--rule);border-left:3px solid var(--person);border-radius:0 10px 10px 0;background:#fff;font-size:14px}
+  .note code{font-family:var(--mono);font-size:12px;background:var(--paper-2);padding:1px 5px;border-radius:4px}
+  .note b{font-weight:500}
+
+  /* stage */
+  .stage{padding:18px 16px;min-height:340px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
+  .chiprow{display:flex;flex-wrap:wrap;gap:9px;justify-content:center;align-items:flex-end;direction:rtl}
+  .chip{position:relative;background:#fff;border:1.5px solid var(--rule);border-radius:10px;padding:9px 11px 8px;min-width:48px;text-align:center;
+    transition:.4s cubic-bezier(.2,.8,.2,1);animation:rise .4s ease both}
+  .chip .tok{font-family:var(--mono);font-size:16px;direction:rtl;unicode-bidi:isolate}
+  .chip .mk{color:var(--ink-faint)}
+  .chip .id{display:block;margin-top:5px;font-family:var(--mono);font-size:10px;color:var(--ink-faint)}
+  .chip .badge{display:block;margin-top:6px;font-family:var(--mono);font-size:9.5px;color:#fff;border-radius:4px;padding:1px 0}
+  .chip.skip{opacity:.34;border-style:dashed}
+  .chip.skip .tok{text-decoration:line-through}
+  .chip.cur{border-color:var(--amber);box-shadow:0 0 0 3px rgba(224,148,44,.18)}
+  .chip.glue{animation:flash .8s ease both;border-color:var(--amber)}
+  .chip.tp .badge.b-tag{}
+  .b-person{background:var(--person)} .b-org{background:var(--org)} .b-O{background:var(--neutral)}
+  .chip.t-person{border-color:var(--person)} .chip.t-org{border-color:var(--org)}
+  .nomk::after{content:"無▁";position:absolute;top:-8px;right:-7px;font-family:var(--mono);font-size:9px;background:var(--amber);color:#fff;border-radius:4px;padding:0 5px}
+
+  .tray{width:100%;border:1.5px dashed var(--rule);border-radius:11px;padding:11px;background:var(--paper);min-height:62px}
+  .tray.live{border-color:var(--amber);border-style:solid;background:#FFFBF3}
+  .tray-l{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;color:var(--ink-soft);margin-bottom:8px;text-transform:uppercase;direction:ltr;text-align:left}
+  .tray .empty{color:var(--ink-faint);font-family:var(--mono);font-size:12px;text-align:center;padding:8px}
+
+  .ecard{border:1.5px solid;border-radius:11px;padding:10px 16px;text-align:center;animation:rise .45s ease both}
+  .ecard.person{background:var(--person-bg);border-color:var(--person)} .ecard.org{background:var(--org-bg);border-color:var(--org)}
+  .ecard .et{font-family:var(--mono);font-size:18px;direction:rtl;unicode-bidi:isolate}
+  .ecard .el{margin-top:5px;font-size:11.5px;font-weight:500;color:#fff;border-radius:5px;padding:2px 10px;display:inline-block}
+  .ecard.person .el{background:var(--person)} .ecard.org .el{background:var(--org)}
+  .ecard .zh{margin-top:5px;font-size:14px;font-weight:700}
+
+  .heatwrap{display:flex;flex-direction:column;align-items:center;gap:6px;animation:fade .45s ease both}
+  .heat{display:grid;gap:3px;direction:ltr}
+  .hcell{width:40px;height:28px;border-radius:5px;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:10px;color:var(--ink-soft)}
+  .hhead{font-size:9.5px;color:var(--ink-soft);background:none!important}
+  .rlabel{font-family:var(--mono);font-size:12px;display:flex;align-items:center;justify-content:flex-end;padding-right:8px;direction:rtl;min-width:62px}
+  .hcell.max{box-shadow:0 0 0 2px var(--amber);color:var(--ink);font-weight:700;animation:ringpulse 1s ease}
+  .heatnote{font-size:10.5px;color:var(--ink-faint);font-family:var(--mono)}
+  .ribbon{font-family:var(--mono);direction:rtl;font-size:18px;background:var(--paper-2);border:1px solid var(--rule);border-radius:10px;padding:13px 18px;animation:pop .5s ease both}
+  .arrowdown{color:var(--ink-faint);font-size:16px}
+
+  @keyframes pop{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:scale(1)}}
+  @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes fade{from{opacity:0}to{opacity:1}}
+  @keyframes flash{0%{box-shadow:0 0 0 0 rgba(224,148,44,0)}30%{box-shadow:0 0 0 6px rgba(224,148,44,.35)}100%{box-shadow:0 0 0 0 rgba(224,148,44,0)}}
+  @keyframes ringpulse{0%{box-shadow:0 0 0 0 var(--amber)}50%{box-shadow:0 0 0 5px rgba(224,148,44,.4)}100%{box-shadow:0 0 0 2px var(--amber)}}
+  @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+  .ctrl{display:flex;align-items:center;justify-content:space-between;margin-top:20px;gap:12px;flex-wrap:wrap}
+  .dots{display:flex;gap:5px;flex-wrap:wrap}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--rule);cursor:pointer;transition:.2s}
+  .dot.on{background:var(--amber);transform:scale(1.35)} .dot.seen{background:var(--ink-faint)}
+  .btns{display:flex;gap:9px;align-items:center}
+  .stepc{font-family:var(--mono);font-size:12px;color:var(--ink-soft);min-width:62px;text-align:center}
+  button{font-family:var(--sans);font-size:14px;border:1px solid var(--ink);background:var(--ink);color:var(--paper);padding:8px 16px;border-radius:8px;cursor:pointer;font-weight:500;transition:.15s}
+  button.ghost{background:transparent;color:var(--ink);border-color:var(--rule)}
+  button:hover{opacity:.88} button:active{transform:scale(.97)} button:disabled{opacity:.32;cursor:default}
+  .legend{margin-top:24px;padding-top:15px;border-top:1px solid var(--rule);font-size:12px;color:var(--ink-soft);display:flex;gap:16px;flex-wrap:wrap}
+  .legend .it{display:flex;align-items:center;gap:6px} .sw{width:11px;height:11px;border-radius:3px}
+  .foot{margin-top:8px;font-size:11px;color:var(--ink-faint);font-family:var(--mono)}
+  kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--rule);border-bottom-width:2px;border-radius:4px;padding:1px 5px;background:var(--paper)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">NLP 101 · 逐行 + 圖像</div>
+  <h1>左邊讀程式碼,右邊看圖:<span class="m">extract_entities()</span></h1>
+  <p class="sub">每一步:左欄高亮當前執行的程式碼、配一句解釋,右欄用圖像同步演那一行對資料做了什麼。按 <kbd>▶</kbd> 或方向鍵 <kbd>←</kbd> <kbd>→</kbd>。</p>
+
+  <div class="rail" id="rail"></div>
+
+  <div class="grid">
+    <div>
+      <div class="panel">
+        <div class="panel-h"><span>extract_entities</span><span class="acc" id="phname"></span></div>
+        <div class="code" id="code"></div>
+      </div>
+      <div class="note" id="note"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-h"><span>圖像</span><span class="dim" id="iterbadge" style="color:var(--ink-faint)"></span></div>
+      <div class="stage" id="stage"></div>
+    </div>
+  </div>
+
+  <div class="ctrl">
+    <div class="dots" id="dots"></div>
+    <div class="btns">
+      <button class="ghost" id="play">▶ 播放</button>
+      <button class="ghost" id="prev">‹</button>
+      <span class="stepc" id="stepc"></span>
+      <button id="next">›</button>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span class="it"><span class="sw" style="background:var(--person)"></span>人名 person</span>
+    <span class="it"><span class="sw" style="background:var(--org)"></span>組織 organization</span>
+    <span class="it"><span class="sw" style="background:var(--neutral)"></span>其他 O</span>
+    <span class="it"><span class="sw" style="background:var(--amber)"></span>當前處理 / argmax / 黏合</span>
+  </div>
+  <div class="foot">▁ = 子詞「新詞開頭」記號。熱力圖數值為形狀正確的代表性範例(瀏覽器端無法下載 marefa-ner),運算邏輯與真實程式碼一致。</div>
+</div>
+
+<script>
+const PH=["編碼","推論","argmax","還原子詞","黏合子詞","合併實體","輸出"];
+const C=[
+ [['kw','def '],['fn','extract_entities'],['txt','(text, model, tokenizer, start_token='],['str','"▁"'],['txt','):']],
+ [['txt','  encoded = '],['fn','tokenizer'],['txt','([text], return_tensors='],['str','"pt"'],['txt',', ...)']],
+ [['kw','  with '],['txt','torch.no_grad(): logits = '],['fn','model'],['txt','(**encoded).logits']],
+ [['txt','  label_indices = np.'],['fn','argmax'],['txt','(logits[0].numpy(), axis=1)']],
+ [['txt','  model_tokens = tokenizer.'],['fn','convert_ids_to_tokens'],['txt','(ids[0])']],
+ [['txt','  special_tokens = '],['fn','set'],['txt','(tokenizer.all_special_tokens)']],
+ [['txt','  grouped_tokens = []']],
+ [['kw','  for '],['txt','token, label_index '],['kw','in '],['fn','zip'],['txt','(model_tokens, label_indices):']],
+ [['kw','    if '],['txt','token '],['kw','in '],['txt','special_tokens: '],['kw','continue']],
+ [['txt','    label = labels[label_index]']],
+ [['kw','    if '],['txt','grouped_tokens '],['kw','and not '],['txt','token.'],['fn','startswith'],['txt','(start_token):']],
+ [['txt','      grouped_tokens[-1]['],['str','"token"'],['txt','] += token']],
+ [['kw','    else'],['txt',': grouped_tokens.'],['fn','append'],['txt','({...})']],
+ [['txt','  entities = []']],
+ [['kw','  for '],['txt','item '],['kw','in '],['txt','grouped_tokens:']],
+ [['kw','    if '],['txt','item['],['str','"label"'],['txt','] == '],['str','"O"'],['txt',': '],['kw','continue']],
+ [['txt','    entity_type = item['],['str','"label"'],['txt','].'],['fn','replace'],['txt','('],['str','"B-"'],['txt',',"").'],['fn','replace'],['txt','('],['str','"I-"'],['txt',',"")']],
+ [['txt','    clean_token = item['],['str','"token"'],['txt','].'],['fn','replace'],['txt','(start_token," ").'],['fn','strip'],['txt','()']],
+ [['kw','    if '],['txt','entities '],['kw','and '],['txt','entities[-1]['],['str','"label"'],['txt','] == entity_type:']],
+ [['txt','      entities[-1]['],['str','"token"'],['txt','] += '],['str','" "'],['txt','+ clean_token']],
+ [['kw','    else'],['txt',': entities.'],['fn','append'],['txt','({...})']],
+ [['kw','  return '],['txt','entities']],
+];
+
+const ar=t=>'<span class="tok">'+(t.startsWith('▁')?'<span class="mk">▁</span>'+t.slice(1):t)+'</span>';
+function chip(tok,o={}){
+  let cls='chip';
+  if(o.type)cls+=' t-'+o.type;
+  if(o.skip)cls+=' skip';
+  if(o.cur)cls+=' cur';
+  if(o.glue)cls+=' glue';
+  if(o.nomk)cls+=' nomk';
+  let id=o.id!=null?'<span class="id">'+o.id+'</span>':'';
+  let badge=o.lab?'<span class="badge b-'+o.bcls+'">'+o.lab+'</span>':'';
+  return '<div class="'+cls+'">'+ar(tok)+id+badge+'</div>';
+}
+const HCOLS=["O","B-per","I-per","B-org","I-org"];
+const HROWS=[["▁محمد",[.10,.92,.15,.05,.02]],["▁الشنا",[.08,.20,.88,.06,.03]],["وي",[.30,.10,.70,.08,.04]],["▁النادي",[.07,.04,.03,.90,.12]],["▁الأهلي",[.05,.03,.02,.18,.89]]];
+function heat(showMax){
+  let h='<div class="heatwrap"><div class="heat" style="grid-template-columns:auto repeat('+HCOLS.length+',40px)">';
+  h+='<div class="hcell hhead"></div>'+HCOLS.map(c=>'<div class="hcell hhead">'+c+'</div>').join('');
+  HROWS.forEach(r=>{const mx=Math.max(...r[1]);
+    h+='<div class="rlabel"><span style="direction:rtl;unicode-bidi:isolate">'+(r[0].startsWith('▁')?'<span class="mk" style="color:var(--ink-faint)">▁</span>'+r[0].slice(1):r[0])+'</span></div>';
+    h+=r[1].map(v=>{const mxc=showMax&&v===mx;return '<div class="hcell'+(mxc?' max':'')+'" style="background:rgba(29,158,117,'+(0.08+v*0.82).toFixed(2)+')">'+v.toFixed(2)+'</div>';}).join('');
+  });
+  h+='</div><div class="heatnote">列=子詞 · 欄=類別(實際 19 類,此處節錄 5) · 顏色深=分數高</div></div>';
+  return h;
+}
+function tray(label,inner,live){return '<div class="tray'+(live?' live':'')+'"><div class="tray-l">'+label+'</div>'+(inner||'<div class="empty">[ ]</div>')+'</div>';}
+function ecard(t,type,label,zh){return '<div class="ecard '+type+'"><div class="et">'+t+'</div>'+(label?'<div class="el">'+label+'</div>':'')+(zh?'<div class="zh">'+zh+'</div>':'')+'</div>';}
+
+// grouped tray states
+const G={
+  m:    chip("محمد",{type:'person',lab:'B-person',bcls:'person'}),
+  mc:   chip("محمد",{type:'person',lab:'B-person',bcls:'person',cur:true}),
+  sh:   chip("الشنا",{type:'person',lab:'I-person',bcls:'person'}),
+  shc:  chip("الشنا",{type:'person',lab:'I-person',bcls:'person',cur:true}),
+  shawy:chip("الشناوي",{type:'person',lab:'I-person',bcls:'person',glue:true}),
+  shawy2:chip("الشناوي",{type:'person',lab:'I-person',bcls:'person'}),
+  na:   chip("النادي",{type:'org',lab:'B-organization',bcls:'org'}),
+  ah:   chip("الأهلي",{type:'org',lab:'I-organization',bcls:'org'}),
+};
+const rowR='<div class="chiprow">';
+
+const S=[
+ {ph:0,hl:[1],iter:'',
+  note:'<code>tokenizer</code> 把整句切成子詞並轉成數字 ID(<code>input_ids</code>)。右圖:原句裂成卡片,每張下面是它的 ID。',
+  stage:'<div class="ribbon">محمد الشناوي … النادي الأهلي</div><div class="arrowdown">▼</div>'+
+    rowR+chip("▁محمد",{id:18147})+chip("▁الشنا",{id:9823})+chip("وي",{id:41382})+chip("▁النادي",{id:1241})+chip("▁الأهلي",{id:33161})+'</div>'},
+
+ {ph:1,hl:[2],iter:'',
+  note:'模型吃下 ID,輸出 <code>logits</code>:每個子詞 × 每個類別的分數。右圖:分數攤成熱力圖,顏色越深分數越高。',
+  stage:heat(false)},
+
+ {ph:2,hl:[3],iter:'',
+  note:'<code>np.argmax(axis=1)</code> 每一列挑最高分的索引。右圖:每列最亮(<span style="color:var(--amber)">黃框</span>)的格子被選中,卡片也染上對應類別顏色。',
+  stage:heat(true)+'<div class="arrowdown">▼</div>'+rowR+
+    chip("▁محمد",{type:'person',lab:'B-person',bcls:'person'})+chip("▁الشنا",{type:'person',lab:'I-person',bcls:'person'})+chip("وي",{type:'person',lab:'I-person',bcls:'person'})+chip("▁النادي",{type:'org',lab:'B-organization',bcls:'org'})+chip("▁الأهلي",{type:'org',lab:'I-organization',bcls:'org'})+'</div>'},
+
+ {ph:3,hl:[4],iter:'',
+  note:'<code>convert_ids_to_tokens</code> 把 ID 轉回子詞文字。<code>▁</code>=新詞開頭;<span style="font-family:var(--mono);direction:rtl;unicode-bidi:isolate">وي</span> 沒有 ▁(右圖標「無▁」),代表它是碎片。',
+  stage:rowR+chip("▁محمد",{})+chip("▁الشنا",{})+chip("وي",{nomk:true})+chip("▁النادي",{})+chip("▁الأهلي",{})+'</div>'},
+
+ {ph:4,hl:[6,7],iter:'迴圈一開始',
+  note:'建立空的 <code>grouped_tokens</code>,逐一處理子詞,目標把碎片黏回完整詞。',
+  stage:tray("grouped_tokens",'',false)+'<div class="heatnote">待處理佇列:&lt;s&gt; · محمد · الشنا · وي · النادي · الأهلي · &lt;/s&gt;</div>'},
+
+ {ph:4,hl:[8],iter:'token = <s>',
+  note:'第一個是特殊符號 &lt;s&gt; → <code>continue</code> 跳過,不進 tray。',
+  stage:rowR+chip("&lt;s&gt;",{skip:true})+'</div>'+tray("grouped_tokens",'',true)},
+
+ {ph:4,hl:[10,13],iter:'token = '+ar('▁محمد').replace('class="tok"','class="tok" style="font-size:13px"'),
+  note:'有 <code>▁</code> 開頭 → 走 <code>else</code> 新增一筆。右圖:محمد 進入 tray。',
+  stage:tray("grouped_tokens",rowR+G.mc+'</div>',true)},
+
+ {ph:4,hl:[10,13],iter:'token = الشنا',
+  note:'一樣有 <code>▁</code> → 新增第二筆。tray 現在有兩張卡。',
+  stage:tray("grouped_tokens",rowR+G.m+G.shc+'</div>',true)},
+
+ {ph:4,hl:[11,12],iter:'token = وي ← 黏合',
+  note:'<b>關鍵:</b><span style="font-family:var(--mono);direction:rtl;unicode-bidi:isolate">وي</span> 沒有 ▁ → <code>grouped_tokens[-1]["token"] += token</code>,黏進上一張。右圖:وي 併入,卡片閃光變成 الشناوي。',
+  stage:tray("grouped_tokens",rowR+G.m+G.shawy+'</div>',true)},
+
+ {ph:4,hl:[10,13],iter:'النادي / الأهلي',
+  note:'兩個組織子詞都有 ▁ → 各自新增;&lt;/s&gt; 被跳過。迴圈一結束,5 子詞 → 4 完整詞。',
+  stage:tray("grouped_tokens",rowR+G.m+G.shawy2+G.na+G.ah+'</div>',true)},
+
+ {ph:5,hl:[13,14],iter:'迴圈二開始',
+  note:'子詞黏好了,但 محمد 和 الشناوي 還是兩筆。建立空 <code>entities</code>,這輪處理 <code>B-</code>/<code>I-</code> 前綴,把同類相鄰的合起來。',
+  stage:tray("grouped_tokens(輸入)",rowR+G.m+G.shawy2+G.na+G.ah+'</div>',false)+tray("entities",'',true)},
+
+ {ph:5,hl:[15,16,20],iter:'item = محمد',
+  note:'去掉前綴 → type=person。entities 是空的 → 新增一張人名卡。',
+  stage:tray("entities",rowR.replace('direction:rtl','')+ecard("محمد","person","person")+'</div>',true)},
+
+ {ph:5,hl:[18,19],iter:'item = الشناوي ← 合併',
+  note:'type 也是 person,跟上一張相同 → 字串接上去。右圖:兩張合成一張完整人名卡。',
+  stage:tray("entities",'<div class="chiprow">'+ecard("محمد الشناوي","person","person")+'</div>',true)},
+
+ {ph:5,hl:[15,18,20],iter:'النادي / الأهلي',
+  note:'النادي 是 org、跟前一張 person 不同 → 新增;الأهلي 又是 org、跟前一張相同 → 合併。',
+  stage:tray("entities",'<div class="chiprow" style="gap:12px">'+ecard("محمد الشناوي","person","person")+ecard("النادي الأهلي","org","organization")+'</div>',true)},
+
+ {ph:6,hl:[21],iter:'',
+  note:'回傳實體清單,最外層再套上中文類別。完成:一句阿拉伯文 → tensor → 中文實體。',
+  stage:'<div class="chiprow" style="gap:14px">'+ecard("محمد الشناوي","person","","人名")+ecard("النادي الأهلي","org","","組織")+'</div><div style="font-size:13px;color:var(--ink-soft);margin-top:6px">流程完成 ✦</div>'},
+];
+
+const codeEl=document.getElementById('code'),stageEl=document.getElementById('stage'),noteEl=document.getElementById('note');
+const railEl=document.getElementById('rail'),dotsEl=document.getElementById('dots'),stepc=document.getElementById('stepc');
+const phname=document.getElementById('phname'),iterbadge=document.getElementById('iterbadge');
+const prevB=document.getElementById('prev'),nextB=document.getElementById('next'),playB=document.getElementById('play');
+let i=0,timer=null;
+
+codeEl.innerHTML=C.map((ln,idx)=>{
+  const txt=ln.map(([c,t])=>'<span class="'+c+'">'+t.replace(/</g,'&lt;').replace(/>/g,'&gt;')+'</span>').join('');
+  return '<div class="ln" data-i="'+idx+'"><span class="num">'+idx+'</span><span class="txt">'+txt+'</span></div>';
+}).join('');
+const lns=[...codeEl.querySelectorAll('.ln')];
+railEl.innerHTML=PH.map((p,k)=>'<div class="ph" data-ph="'+k+'"><span class="n">'+String(k+1).padStart(2,'0')+'</span>'+p+'</div>').join('');
+const phs=[...railEl.querySelectorAll('.ph')];
+phs.forEach(el=>el.onclick=()=>{stop();const k=+el.dataset.ph;const t=S.findIndex(s=>s.ph===k);if(t>=0){i=t;render();}});
+dotsEl.innerHTML=S.map((_,k)=>'<span class="dot" data-k="'+k+'"></span>').join('');
+const dots=[...dotsEl.querySelectorAll('.dot')];
+dots.forEach(d=>d.onclick=()=>{stop();i=+d.dataset.k;render();});
+
+function render(){
+  const s=S[i],hl=new Set(s.hl);
+  lns.forEach((el,idx)=>el.classList.toggle('on',hl.has(idx)));
+  const f=lns[Math.min(...s.hl)]; if(f)f.scrollIntoView({block:'nearest',behavior:'smooth'});
+  stageEl.innerHTML=s.stage;
+  noteEl.innerHTML=s.note;
+  phname.textContent=PH[s.ph];
+  iterbadge.innerHTML=s.iter;
+  phs.forEach((el,k)=>{el.classList.toggle('active',k===s.ph);el.classList.toggle('done',k<s.ph);});
+  dots.forEach((d,k)=>{d.classList.toggle('on',k===i);d.classList.toggle('seen',k<i);});
+  stepc.textContent=(i+1)+' / '+S.length;
+  prevB.disabled=i===0;nextB.disabled=i===S.length-1;
+}
+function stop(){if(timer){clearInterval(timer);timer=null;playB.textContent='▶ 播放';}}
+function play(){if(timer){stop();return;}if(i===S.length-1)i=0;playB.textContent='❚❚ 暫停';render();
+  timer=setInterval(()=>{if(i>=S.length-1){stop();return;}i++;render();},2400);}
+prevB.onclick=()=>{stop();if(i>0){i--;render();}};
+nextB.onclick=()=>{stop();if(i<S.length-1){i++;render();}};
+playB.onclick=play;
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight'){stop();if(i<S.length-1){i++;render();e.preventDefault();}}
+  if(e.key==='ArrowLeft'){stop();if(i>0){i--;render();e.preventDefault();}}
+});
+render();
+</script>
+</body>
+</html>
